@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Android: stop churning the Java heap while processing audio (~2.2 MB of garbage per second of audio, causing a young GC every few seconds). Samples are buffered in primitive arrays instead of boxed `MutableList<Float>`, inference reuses direct-buffer tensors and pinned outputs instead of creating them per frame, and the JNI bridge reuses its input array. Output is unchanged.
 - Android: support Android Gradle Plugin 9. AGP 9 compiles Kotlin itself (`android.builtInKotlin`) and fails when a library applies `kotlin-android`, so the plugin (and `kotlinOptions`) is now only applied on AGP < 9.
 
 ## 0.3.1
