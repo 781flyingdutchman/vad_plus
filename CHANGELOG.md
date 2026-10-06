@@ -2,6 +2,7 @@
 
 - Android: stop churning the Java heap while processing audio (~2.2 MB of garbage per second of audio, causing a young GC every few seconds). Samples are buffered in primitive arrays instead of boxed `MutableList<Float>`, inference reuses direct-buffer tensors and pinned outputs instead of creating them per frame, and the JNI bridge reuses its input array. Output is unchanged.
 - Android: support Android Gradle Plugin 9. AGP 9 compiles Kotlin itself (`android.builtInKotlin`) and fails when a library applies `kotlin-android`, so the plugin (and `kotlinOptions`) is now only applied on AGP < 9.
+- iOS and macOS: support Swift Package Manager (closes #1). The Swift sources and model moved to `ios/vad_plus/` and `macos/vad_plus/` (the layout Flutter expects); CocoaPods keeps working from the same files. Under SPM, ONNX Runtime comes from `onnxruntime-swift-package-manager` 1.20.x (1.18's macOS framework cannot be embedded) and the plugin is a dynamic library so its FFI symbols stay visible to `DynamicLibrary.process()`. The empty `Classes/vad_plus.c` shims (everything in `src/vad_plus.c` is compiled out on Apple platforms) were removed.
 
 ## 0.3.1
 
