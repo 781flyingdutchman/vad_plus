@@ -85,9 +85,13 @@ internal class FloatBuilder(initialCapacity: Int = 16000) {
     }
 }
 
-/** A native-order direct buffer, which ONNX Runtime uses without copying. */
+/** A native-order direct float buffer, which ONNX Runtime uses without copying. */
 private fun directFloats(count: Int): FloatBuffer =
     ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+/** A native-order direct long buffer, which ONNX Runtime uses without copying. */
+private fun directLongs(count: Int): LongBuffer =
+    ByteBuffer.allocateDirect(count * 8).order(ByteOrder.nativeOrder()).asLongBuffer()
 
 /**
  * VAD Handle Internal Implementation
@@ -107,6 +111,7 @@ class VADHandleInternal {
     // Each is backed by a direct buffer that ONNX Runtime reads from and
     // writes to in place, so running a frame allocates no tensor memory.
     private var inputData: FloatBuffer? = null // [1, contextSize + frameSamples]
+    private var srData: LongBuffer? = null // [1], sample rate
     private var stateData: FloatBuffer? = null // [2, 1, 128], v6 model state
     private var outputData: FloatBuffer? = null // [1, 1], speech probability
     private var stateOutData: FloatBuffer? = null // [2, 1, 128], next state
@@ -478,6 +483,7 @@ class VADHandleInternal {
         val stateSize = numLayers * hiddenSize
         val stateShape = longArrayOf(numLayers.toLong(), 1, hiddenSize.toLong())
         val input = directFloats(inputSize)
+        val sr = directLongs(1).apply { put(0, config.sampleRate.toLong()) }
         val state = directFloats(stateSize)
         val output = directFloats(1)
         val stateOut = directFloats(stateSize)
@@ -485,9 +491,7 @@ class VADHandleInternal {
         // Input with context - shape [1, frameSamples + contextSize]
         val inputTensor = OnnxTensor.createTensor(env, input, longArrayOf(1, inputSize.toLong()))
         // Sample rate - shape [1]
-        val srTensor = OnnxTensor.createTensor(
-            env, LongBuffer.wrap(longArrayOf(config.sampleRate.toLong())), longArrayOf(1)
-        )
+        val srTensor = OnnxTensor.createTensor(env, sr, longArrayOf(1))
         // State - shape [2, 1, 128]
         val stateTensor = OnnxTensor.createTensor(env, state, stateShape)
         // Pinned outputs: the session writes the results into these buffers
@@ -495,6 +499,7 @@ class VADHandleInternal {
         val stateOutTensor = OnnxTensor.createTensor(env, stateOut, stateShape)
 
         inputData = input
+        srData = sr
         stateData = state
         outputData = output
         stateOutData = stateOut
@@ -515,6 +520,7 @@ class VADHandleInternal {
         inputTensors = emptyMap()
         outputTensors = emptyMap()
         inputData = null
+        srData = null
         stateData = null
         outputData = null
         stateOutData = null
