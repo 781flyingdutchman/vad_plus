@@ -14,10 +14,7 @@ let package = Package(
         .library(name: "vad-plus", type: .dynamic, targets: ["vad_plus"])
     ],
     dependencies: [
-        .package(
-            url: "https://github.com/microsoft/onnxruntime-swift-package-manager",
-            .upToNextMinor(from: "1.20.0")
-        )
+        .package(path: "onnxruntime-swift-package-manager")
     ],
     targets: [
         .target(
