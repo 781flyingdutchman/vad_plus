@@ -125,25 +125,24 @@ class VADHandleInternal {
         }
     }
     
+    // Lock protecting mutable VAD & error state across the audio tap thread and FFI control calls.
+    // Note: never hold stateLock across audioEngine.removeTap / stop() to avoid CoreAudio deadlocks.
+    private let stateLock = NSRecursiveLock()
+
     // Last error & owned C string for stable vad_get_last_error pointers
     var lastError: String = "" {
         didSet {
+            stateLock.lock()
             if let prev = _lastErrorCStr {
                 free(prev)
                 _lastErrorCStr = nil
             }
             _lastErrorCStr = strdup(lastError)
+            stateLock.unlock()
         }
     }
     private var _lastErrorCStr: UnsafeMutablePointer<CChar>?
 
-    func getLastErrorCString() -> UnsafePointer<CChar>? {
-        if _lastErrorCStr == nil {
-            _lastErrorCStr = strdup(lastError)
-        }
-        return UnsafePointer(_lastErrorCStr)
-    }
-    
     // Stored speech end data (for callback)
     var storedSpeechEndPCM16: [Int16] = []
     
@@ -152,6 +151,8 @@ class VADHandleInternal {
     }
     
     func resetStates() {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         // v6: single state tensor (2, 1, 128) = 256 floats
         state = [Float](repeating: 0, count: numLayers * hiddenSize)
         contextBuffer = [Float](repeating: 0, count: config.contextSize)
@@ -166,55 +167,90 @@ class VADHandleInternal {
         audioBuffer = []
     }
     
+    func forceEndSpeech() {
+        stateLock.lock()
+        if isSpeaking && !speechBuffer.isEmpty && speechFrameCount >= Int(config.minSpeechFrames) {
+            emitSpeechEnd()
+        }
+        isSpeaking = false
+        speechFrameCount = 0
+        silenceFrameCount = 0
+        speechBuffer = []
+        hasEmittedRealStart = false
+        samplesAtLastVoice = 0
+        stateLock.unlock()
+    }
+    
+    var currentIsSpeaking: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return isSpeaking
+    }
+    
+    func getLastErrorCString() -> UnsafePointer<CChar>? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        if _lastErrorCStr == nil {
+            _lastErrorCStr = strdup(lastError)
+        }
+        return UnsafePointer(_lastErrorCStr)
+    }
+    
     deinit {
         // Invalidate callback first to prevent any pending audio callbacks
         invalidateCallback()
         stopListening()
+        // Clean up cached audio components
+        stateLock.lock()
         if let prev = _lastErrorCStr {
             free(prev)
             _lastErrorCStr = nil
         }
-        // Clean up cached audio components
         audioEngine = nil
         audioConverter = nil
         outputFormat = nil
         isAudioSessionConfigured = false
         ortSession = nil
         ortEnv = nil
+        stateLock.unlock()
     }
     
     // MARK: - Model Loading
     
     func initialize(config: VADConfigInternal, modelPath: String?) throws {
-        self.config = config
-        resetStates()
-        
-        // Initialize ONNX Runtime
-        ortEnv = try ORTEnv(loggingLevel: config.isDebug ? .verbose : .error)
-        
-        // Find model path
-        let finalModelPath: String
-        if let path = modelPath, !path.isEmpty {
-            finalModelPath = path
-        } else if let bundledPath = findBundledModel() {
-            finalModelPath = bundledPath
-        } else {
-            throw NSError(domain: "VadPlus", code: -1,
-                         userInfo: [NSLocalizedDescriptionKey: "ONNX model not found"])
-        }
-        
-        let sessionOptions = try ORTSessionOptions()
-        try sessionOptions.setGraphOptimizationLevel(.all)
-        try sessionOptions.setLogSeverityLevel(config.isDebug ? .verbose : .error)
-        
-        ortSession = try ORTSession(env: ortEnv!, modelPath: finalModelPath, sessionOptions: sessionOptions)
-        
-        if config.isDebug {
-            print("VadPlus: Model loaded from \(finalModelPath)")
-        }
-        
-        // Pre-configure audio session and engine for faster startup
-        try preconfigureAudio()
+        try {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            self.config = config
+            resetStates()
+            
+            // Initialize ONNX Runtime
+            ortEnv = try ORTEnv(loggingLevel: config.isDebug ? .verbose : .error)
+            
+            // Find model path
+            let finalModelPath: String
+            if let path = modelPath, !path.isEmpty {
+                finalModelPath = path
+            } else if let bundledPath = findBundledModel() {
+                finalModelPath = bundledPath
+            } else {
+                throw NSError(domain: "VadPlus", code: -1,
+                             userInfo: [NSLocalizedDescriptionKey: "ONNX model not found"])
+            }
+            
+            let sessionOptions = try ORTSessionOptions()
+            try sessionOptions.setGraphOptimizationLevel(.all)
+            try sessionOptions.setLogSeverityLevel(config.isDebug ? .verbose : .error)
+            
+            ortSession = try ORTSession(env: ortEnv!, modelPath: finalModelPath, sessionOptions: sessionOptions)
+            
+            if config.isDebug {
+                print("VadPlus: Model loaded from \(finalModelPath)")
+            }
+            
+            // Pre-configure audio session and engine for faster startup
+            try preconfigureAudio()
+        }()
         
         sendEvent(type: .initialized)
     }
@@ -460,12 +496,18 @@ class VADHandleInternal {
                 ) else { return }
                 
                 var error: NSError?
-                converter.convert(to: convertedBuffer, error: &error) { _, outStatus in
+                var provided = false
+                let status = converter.convert(to: convertedBuffer, error: &error) { _, outStatus in
+                    if provided {
+                        outStatus.pointee = .noDataNow
+                        return nil
+                    }
+                    provided = true
                     outStatus.pointee = .haveData
                     return buffer
                 }
                 
-                if error != nil { return }
+                if status == .error || error != nil { return }
                 floatData = self.bufferToFloatArray(convertedBuffer)
             } else {
                 floatData = self.bufferToFloatArray(buffer)
@@ -517,6 +559,8 @@ class VADHandleInternal {
     // MARK: - Audio Processing
     
     func processAudioData(_ data: [Float]) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         audioBuffer.append(contentsOf: data)
         
         while audioBuffer.count >= Int(config.frameSamples) {
@@ -969,23 +1013,13 @@ public func vad_reset(_ handle: UnsafeMutableRawPointer?) {
 @_cdecl("vad_force_end_speech")
 public func vad_force_end_speech(_ handle: UnsafeMutableRawPointer?) {
     guard let h = getHandle(handle) else { return }
-    
-    if h.isSpeaking && !h.speechBuffer.isEmpty && h.speechFrameCount >= Int(h.config.minSpeechFrames) {
-        h.emitSpeechEnd()
-    }
-    
-    h.isSpeaking = false
-    h.speechFrameCount = 0
-    h.silenceFrameCount = 0
-    h.speechBuffer = []
-    h.hasEmittedRealStart = false
-    h.samplesAtLastVoice = 0
+    h.forceEndSpeech()
 }
 
 @_cdecl("vad_is_speaking")
 public func vad_is_speaking(_ handle: UnsafeMutableRawPointer?) -> Int32 {
     guard let h = getHandle(handle) else { return 0 }
-    return h.isSpeaking ? 1 : 0
+    return h.currentIsSpeaking ? 1 : 0
 }
 
 @_cdecl("vad_get_last_error")

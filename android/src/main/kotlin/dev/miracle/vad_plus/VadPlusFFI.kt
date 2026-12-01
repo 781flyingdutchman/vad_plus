@@ -251,13 +251,14 @@ class VADHandleInternal {
             Log.d(TAG, "Model file verified: ${modelFile.length()} bytes at $finalModelPath")
             
             Log.d(TAG, "Creating ONNX session options...")
-            val sessionOptions = OrtSession.SessionOptions()
-            sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            // Use CPU execution provider only - avoid NNAPI which may not support all operators
-            // This prevents the "this model don't Support" error from MirrorManager/NNAPI
-            
-            Log.d(TAG, "Creating ONNX session from model...")
-            ortSession = ortEnv!!.createSession(finalModelPath, sessionOptions)
+            ortSession = OrtSession.SessionOptions().use { sessionOptions ->
+                sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                // Use CPU execution provider only - avoid NNAPI which may not support all operators
+                // This prevents the "this model don't Support" error from MirrorManager/NNAPI
+
+                Log.d(TAG, "Creating ONNX session from model...")
+                ortEnv!!.createSession(finalModelPath, sessionOptions)
+            }
             Log.d(TAG, "ONNX session created successfully")
             createTensors(ortEnv!!)
             

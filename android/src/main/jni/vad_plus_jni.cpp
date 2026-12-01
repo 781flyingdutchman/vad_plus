@@ -58,6 +58,21 @@ static JavaVM *g_jvm = nullptr;
 static jclass g_handleManagerClass = nullptr;
 static jclass g_handleInternalClass = nullptr;
 static jclass g_configInternalClass = nullptr;
+static pthread_key_t g_jniDetachKey;
+static pthread_once_t g_jniDetachKeyOnce = PTHREAD_ONCE_INIT;
+
+static void detachThreadDestructor(void *value)
+{
+    if (value != nullptr && g_jvm != nullptr)
+    {
+        g_jvm->DetachCurrentThread();
+    }
+}
+
+static void createDetachKey()
+{
+    pthread_key_create(&g_jniDetachKey, detachThreadDestructor);
+}
 
 // ============================================================================
 // Event Cleanup (freed by Dart's _onNativeEvent via vad_free_event)
@@ -201,6 +216,8 @@ static JNIEnv *getEnv()
             {
                 return nullptr;
             }
+            pthread_once(&g_jniDetachKeyOnce, createDetachKey);
+            pthread_setspecific(g_jniDetachKey, reinterpret_cast<void *>(1));
         }
     }
     return env;
@@ -271,7 +288,6 @@ Java_dev_miracle_vad_1plus_VADHandleInternal_nativeSendEvent(
     event->type = type;
 
     callback(event, userData);
-
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -291,14 +307,24 @@ Java_dev_miracle_vad_1plus_VADHandleInternal_nativeSendFrameEvent(
     VADEventCallback callback = reinterpret_cast<VADEventCallback>(callbackPtr);
     void *userData = reinterpret_cast<void *>(userDataPtr);
 
-    // Copy frame data
+    // Copy frame data with null/bounds validation
     float *frameCopy = nullptr;
+    jint copyLength = 0;
     if (frameData != nullptr && frameLength > 0)
     {
-        jfloat *frameElements = env->GetFloatArrayElements(frameData, nullptr);
-        frameCopy = new float[frameLength];
-        memcpy(frameCopy, frameElements, frameLength * sizeof(float));
-        env->ReleaseFloatArrayElements(frameData, frameElements, JNI_ABORT);
+        jsize arrayLen = env->GetArrayLength(frameData);
+        jint bounded = frameLength < arrayLen ? frameLength : arrayLen;
+        if (bounded > 0)
+        {
+            jfloat *frameElements = env->GetFloatArrayElements(frameData, nullptr);
+            if (frameElements != nullptr)
+            {
+                frameCopy = new float[bounded];
+                memcpy(frameCopy, frameElements, static_cast<size_t>(bounded) * sizeof(float));
+                copyLength = bounded;
+                env->ReleaseFloatArrayElements(frameData, frameElements, JNI_ABORT);
+            }
+        }
     }
 
     VADEventC *event = new VADEventC();
@@ -307,10 +333,9 @@ Java_dev_miracle_vad_1plus_VADHandleInternal_nativeSendFrameEvent(
     event->frame_probability = probability;
     event->frame_is_speech = isSpeech ? 1 : 0;
     event->frame_data = frameCopy;
-    event->frame_length = frameLength;
+    event->frame_length = copyLength;
 
     callback(event, userData);
-
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -329,21 +354,34 @@ Java_dev_miracle_vad_1plus_VADHandleInternal_nativeSendSpeechEndEvent(
     VADEventCallback callback = reinterpret_cast<VADEventCallback>(callbackPtr);
     void *userData = reinterpret_cast<void *>(userDataPtr);
 
-    // Copy audio data
-    jshort *audioElements = env->GetShortArrayElements(audioData, nullptr);
-    int16_t *audioCopy = new int16_t[audioLength];
-    memcpy(audioCopy, audioElements, audioLength * sizeof(int16_t));
-    env->ReleaseShortArrayElements(audioData, audioElements, JNI_ABORT);
+    // Copy audio data with null/bounds validation
+    int16_t *audioCopy = nullptr;
+    jint copyLength = 0;
+    if (audioData != nullptr && audioLength > 0)
+    {
+        jsize arrayLen = env->GetArrayLength(audioData);
+        jint bounded = audioLength < arrayLen ? audioLength : arrayLen;
+        if (bounded > 0)
+        {
+            jshort *audioElements = env->GetShortArrayElements(audioData, nullptr);
+            if (audioElements != nullptr)
+            {
+                audioCopy = new int16_t[bounded];
+                memcpy(audioCopy, audioElements, static_cast<size_t>(bounded) * sizeof(int16_t));
+                copyLength = bounded;
+                env->ReleaseShortArrayElements(audioData, audioElements, JNI_ABORT);
+            }
+        }
+    }
 
     VADEventC *event = new VADEventC();
     memset(event, 0, sizeof(VADEventC));
     event->type = 2; // SPEECH_END
     event->speech_end_audio_data = audioCopy;
-    event->speech_end_audio_length = audioLength;
+    event->speech_end_audio_length = copyLength;
     event->speech_end_duration_ms = durationMs;
 
     callback(event, userData);
-
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -362,9 +400,16 @@ Java_dev_miracle_vad_1plus_VADHandleInternal_nativeSendErrorEvent(
     void *userData = reinterpret_cast<void *>(userDataPtr);
 
     // Copy message
-    const char *msgChars = env->GetStringUTFChars(message, nullptr);
-    char *msgCopy = strdup(msgChars);
-    env->ReleaseStringUTFChars(message, msgChars);
+    char *msgCopy = nullptr;
+    if (message != nullptr)
+    {
+        const char *msgChars = env->GetStringUTFChars(message, nullptr);
+        if (msgChars != nullptr)
+        {
+            msgCopy = strdup(msgChars);
+            env->ReleaseStringUTFChars(message, msgChars);
+        }
+    }
 
     VADEventC *event = new VADEventC();
     memset(event, 0, sizeof(VADEventC));
@@ -373,7 +418,6 @@ Java_dev_miracle_vad_1plus_VADHandleInternal_nativeSendErrorEvent(
     event->error_code = code;
 
     callback(event, userData);
-
 }
 
 // ============================================================================
@@ -451,7 +495,6 @@ extern "C"
 
     __attribute__((visibility("default"))) void vad_destroy(void *handle)
     {
-
         if (handle == nullptr)
             return;
 
@@ -1009,6 +1052,7 @@ extern "C"
         return result ? 1 : 0;
     }
 
+    static std::mutex g_lastErrorMutex;
     static char g_lastErrorBuffer[1024] = {0};
 
     __attribute__((visibility("default")))
@@ -1063,6 +1107,7 @@ extern "C"
             return "";
         }
 
+        std::lock_guard<std::mutex> lock(g_lastErrorMutex);
         const char *errorChars = env->GetStringUTFChars(errorStr, nullptr);
         if (errorChars != nullptr)
         {
