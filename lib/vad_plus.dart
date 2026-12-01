@@ -465,21 +465,21 @@ class VadPlus {
   }
 
   /// Static callback handler that receives events from native code.
-  /// Called synchronously from the native side (via DispatchQueue.main).
+  /// Always frees [eventPtr] via [vad_free_event] once copied.
   static void _onNativeEvent(
     Pointer<VADEvent> eventPtr,
     Pointer<Void> userData,
   ) {
-    final instance = _activeInstance;
-    if (instance == null || eventPtr == nullptr) return;
+    if (eventPtr == nullptr) return;
+    try {
+      final instance = _activeInstance;
+      if (instance == null || instance._isDisposed) return;
 
-    // Check if instance is disposed to avoid processing stale events
-    if (instance._isDisposed) return;
-
-    // Read and copy data from the pointer immediately since we're called
-    // synchronously and the pointer is only valid during this call
-    final event = eventPtr.ref;
-    instance._processNativeEvent(event);
+      final event = eventPtr.ref;
+      instance._processNativeEvent(event);
+    } finally {
+      _bindings.vad_free_event(eventPtr);
+    }
   }
 
   static VadPlus? _activeInstance;

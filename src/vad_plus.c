@@ -74,6 +74,11 @@ FFI_PLUGIN_EXPORT void vad_invalidate_callback(VADHandle *handle)
   (void)handle;
 }
 
+FFI_PLUGIN_EXPORT void vad_free_event(const VADEvent *event)
+{
+  (void)event;
+}
+
 FFI_PLUGIN_EXPORT int32_t vad_start(VADHandle *handle)
 {
   (void)handle;

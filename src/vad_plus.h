@@ -150,6 +150,11 @@ FFI_PLUGIN_EXPORT void vad_set_callback(VADHandle *handle, VADEventCallback call
 /// @param handle VAD handle
 FFI_PLUGIN_EXPORT void vad_invalidate_callback(VADHandle *handle);
 
+/// Free a VADEvent and any heap-allocated payload buffers previously delivered
+/// to the event callback. Safe to pass NULL.
+/// @param event Event pointer received in VADEventCallback
+FFI_PLUGIN_EXPORT void vad_free_event(const VADEvent *event);
+
 /// Start audio capture and VAD processing
 /// @param handle VAD handle
 /// @return 0 on success, negative error code on failure

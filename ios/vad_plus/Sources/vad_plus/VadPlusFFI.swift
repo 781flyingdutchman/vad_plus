@@ -125,8 +125,24 @@ class VADHandleInternal {
         }
     }
     
-    // Last error
-    var lastError: String = ""
+    // Last error & owned C string for stable vad_get_last_error pointers
+    var lastError: String = "" {
+        didSet {
+            if let prev = _lastErrorCStr {
+                free(prev)
+                _lastErrorCStr = nil
+            }
+            _lastErrorCStr = strdup(lastError)
+        }
+    }
+    private var _lastErrorCStr: UnsafeMutablePointer<CChar>?
+
+    func getLastErrorCString() -> UnsafePointer<CChar>? {
+        if _lastErrorCStr == nil {
+            _lastErrorCStr = strdup(lastError)
+        }
+        return UnsafePointer(_lastErrorCStr)
+    }
     
     // Stored speech end data (for callback)
     var storedSpeechEndPCM16: [Int16] = []
@@ -154,6 +170,10 @@ class VADHandleInternal {
         // Invalidate callback first to prevent any pending audio callbacks
         invalidateCallback()
         stopListening()
+        if let prev = _lastErrorCStr {
+            free(prev)
+            _lastErrorCStr = nil
+        }
         // Clean up cached audio components
         audioEngine = nil
         audioConverter = nil
@@ -683,14 +703,8 @@ class VADHandleInternal {
             didInvoke = true
         }
         
-        if didInvoke {
-            // Schedule cleanup after Dart has processed the event
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                eventPtr.deinitialize(count: 1)
-                eventPtr.deallocate()
-            }
-        } else {
-            // Callback was invalidated, clean up immediately
+        if !didInvoke {
+            // Callback was invalidated, clean up immediately (otherwise Dart frees via vad_free_event)
             eventPtr.deinitialize(count: 1)
             eventPtr.deallocate()
         }
@@ -720,13 +734,7 @@ class VADHandleInternal {
             didInvoke = true
         }
         
-        if didInvoke {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                frameCopy.deallocate()
-                eventPtr.deinitialize(count: 1)
-                eventPtr.deallocate()
-            }
-        } else {
+        if !didInvoke {
             frameCopy.deallocate()
             eventPtr.deinitialize(count: 1)
             eventPtr.deallocate()
@@ -756,15 +764,8 @@ class VADHandleInternal {
             didInvoke = true
         }
         
-        if didInvoke {
-            // Schedule cleanup after Dart has processed the event
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                audioCopy.deallocate()
-                eventPtr.deinitialize(count: 1)
-                eventPtr.deallocate()
-            }
-        } else {
-            // Callback was invalidated, clean up immediately
+        if !didInvoke {
+            // Callback was invalidated, clean up immediately (otherwise Dart frees via vad_free_event)
             audioCopy.deallocate()
             eventPtr.deinitialize(count: 1)
             eventPtr.deallocate()
@@ -790,13 +791,7 @@ class VADHandleInternal {
             didInvoke = true
         }
         
-        if didInvoke {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                free(messageCopy)
-                eventPtr.deinitialize(count: 1)
-                eventPtr.deallocate()
-            }
-        } else {
+        if !didInvoke {
             free(messageCopy)
             eventPtr.deinitialize(count: 1)
             eventPtr.deallocate()
@@ -996,7 +991,27 @@ public func vad_is_speaking(_ handle: UnsafeMutableRawPointer?) -> Int32 {
 @_cdecl("vad_get_last_error")
 public func vad_get_last_error(_ handle: UnsafeMutableRawPointer?) -> UnsafePointer<CChar>? {
     guard let h = getHandle(handle) else { return nil }
-    return (h.lastError as NSString).utf8String
+    return h.getLastErrorCString()
+}
+
+@_cdecl("vad_free_event")
+public func vad_free_event(_ eventPtr: UnsafeRawPointer?) {
+    guard let eventPtr = eventPtr else { return }
+    let typedPtr = UnsafeMutablePointer<VADEventCStruct>(
+        mutating: eventPtr.assumingMemoryBound(to: VADEventCStruct.self)
+    )
+    let event = typedPtr.pointee
+    if let frameData = event.frame_data {
+        UnsafeMutablePointer<Float>(mutating: frameData).deallocate()
+    }
+    if let speechAudio = event.speech_end_audio_data {
+        UnsafeMutablePointer<Int16>(mutating: speechAudio).deallocate()
+    }
+    if let errorMsg = event.error_message {
+        free(UnsafeMutableRawPointer(mutating: errorMsg))
+    }
+    typedPtr.deinitialize(count: 1)
+    typedPtr.deallocate()
 }
 
 @_cdecl("vad_float_to_pcm16")

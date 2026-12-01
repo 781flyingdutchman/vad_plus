@@ -143,6 +143,19 @@ class VadPlusBindings {
   late final _vad_invalidate_callback = _vad_invalidate_callbackPtr
       .asFunction<void Function(ffi.Pointer<VADHandle>)>();
 
+  /// Free a VADEvent and any heap-allocated payload buffers previously delivered
+  /// to the event callback. Safe to pass NULL.
+  void vad_free_event(ffi.Pointer<VADEvent> event) {
+    return _vad_free_event(event);
+  }
+
+  late final _vad_free_eventPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<VADEvent>)>>(
+        'vad_free_event',
+      );
+  late final _vad_free_event = _vad_free_eventPtr
+      .asFunction<void Function(ffi.Pointer<VADEvent>)>();
+
   /// Start audio capture and VAD processing
   /// @param handle VAD handle
   /// @return 0 on success, negative error code on failure
