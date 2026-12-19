@@ -5,9 +5,9 @@
 Pod::Spec.new do |s|
   s.name             = 'vad_plus'
   s.version          = '0.0.1'
-  s.summary          = 'Silero VAD ONNX voice activity detection FFI plugin.'
+  s.summary          = 'Silero VAD Core ML voice activity detection FFI plugin.'
   s.description      = <<-DESC
-A Flutter FFI plugin for voice activity detection using Silero VAD ONNX model.
+A Flutter FFI plugin for voice activity detection using Silero VAD with Core ML.
 Provides real-time speech detection with configurable thresholds and callbacks.
                        DESC
   s.homepage         = 'http://example.com'
@@ -17,11 +17,10 @@ Provides real-time speech detection with configurable thresholds and callbacks.
   s.source           = { :path => '.' }
   s.source_files     = 'vad_plus/Sources/vad_plus/**/*.swift'
 
-  # Include the ONNX model file as a resource bundle
-  s.resource_bundles = { 'vad_plus_assets' => ['vad_plus/Sources/vad_plus/Resources/*.onnx'] }
+  # Include the compiled Core ML models as a resource bundle
+  s.resource_bundles = { 'vad_plus_assets' => ['vad_plus/Sources/vad_plus/Resources/*.mlmodelc'] }
 
   s.dependency 'FlutterMacOS'
-  s.dependency 'onnxruntime-objc', '~> 1.18.0'
 
   s.platform = :osx, '13.4'
   s.static_framework = true
@@ -46,6 +45,6 @@ Provides real-time speech detection with configurable thresholds and callbacks.
 
   s.swift_version = '5.0'
 
-  # Required for ONNX Runtime
-  s.frameworks = 'Accelerate', 'AVFoundation'
+  # Required for Core ML inference and audio capture
+  s.frameworks = 'CoreML', 'Accelerate', 'AVFoundation'
 end

@@ -1,0 +1,95 @@
+[
+  {
+    "metadataOutputVersion" : "3.0",
+    "storagePrecision" : "Float16",
+    "outputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32)",
+        "shortDescription" : "",
+        "shape" : "[]",
+        "name" : "output",
+        "type" : "MultiArray"
+      },
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32)",
+        "shortDescription" : "",
+        "shape" : "[]",
+        "name" : "state_out",
+        "type" : "MultiArray"
+      }
+    ],
+    "modelParameters" : [
+
+    ],
+    "specificationVersion" : 4,
+    "computePrecision" : "Float16",
+    "isUpdatable" : "0",
+    "stateSchema" : [
+
+    ],
+    "availability" : {
+      "macOS" : "10.15",
+      "tvOS" : "13.0",
+      "visionOS" : "1.0",
+      "watchOS" : "6.0",
+      "iOS" : "13.0",
+      "macCatalyst" : "13.0"
+    },
+    "modelType" : {
+      "name" : "MLModelType_neuralNetwork"
+    },
+    "userDefinedMetadata" : {
+      "com.github.apple.coremltools.version" : "9.0",
+      "com.github.apple.coremltools.conversion_date" : "2026-12-18",
+      "com.github.apple.coremltools.source" : "milinternal"
+    },
+    "inputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 576)",
+        "shortDescription" : "",
+        "shape" : "[1, 576]",
+        "name" : "audio_input",
+        "type" : "MultiArray"
+      },
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 2 × 1 × 128)",
+        "shortDescription" : "",
+        "shape" : "[2, 1, 128]",
+        "name" : "state_in",
+        "type" : "MultiArray"
+      }
+    ],
+    "generatedClassName" : "silero_vad_v6_16k",
+    "neuralNetworkLayerTypeHistogram" : {
+      "Slice" : 5,
+      "Unary" : 1,
+      "Reverse" : 1,
+      "Convolution" : 5,
+      "ActivationSigmoid" : 4,
+      "Stack" : 1,
+      "LoadConstantND" : 2,
+      "SplitND" : 1,
+      "Squeeze" : 8,
+      "ActivationTanh" : 2,
+      "Multiply" : 5,
+      "Add" : 5,
+      "ExpandDims" : 6,
+      "ConcatND" : 1,
+      "ActivationReLU" : 5,
+      "BatchedMatmul" : 3
+    },
+    "method" : "predict"
+  }
+]

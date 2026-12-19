@@ -13,20 +13,12 @@ let package = Package(
         // never referenced by the app) are neither dead-stripped nor dropped.
         .library(name: "vad-plus", type: .dynamic, targets: ["vad_plus"])
     ],
-    dependencies: [
-        .package(
-            url: "https://github.com/microsoft/onnxruntime-swift-package-manager",
-            .upToNextMinor(from: "1.20.0")
-        )
-    ],
     targets: [
         .target(
             name: "vad_plus",
-            dependencies: [
-                .product(name: "onnxruntime", package: "onnxruntime-swift-package-manager")
-            ],
             resources: [
-                .copy("Resources/silero_vad_v6.onnx")
+                .copy("Resources/silero_vad_v6_16k.mlmodelc"),
+                .copy("Resources/silero_vad_v6_8k.mlmodelc")
             ]
         )
     ]

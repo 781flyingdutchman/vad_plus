@@ -7,15 +7,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.FloatBuffer
-import java.nio.LongBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -85,38 +78,22 @@ internal class FloatBuilder(initialCapacity: Int = 16000) {
     }
 }
 
-/** A native-order direct float buffer, which ONNX Runtime uses without copying. */
-private fun directFloats(count: Int): FloatBuffer =
-    ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-
-/** A native-order direct long buffer, which ONNX Runtime uses without copying. */
-private fun directLongs(count: Int): LongBuffer =
-    ByteBuffer.allocateDirect(count * 8).order(ByteOrder.nativeOrder()).asLongBuffer()
-
 /**
  * VAD Handle Internal Implementation
  */
 class VADHandleInternal {
-    // ONNX Runtime
-    private var ortEnv: OrtEnvironment? = null
-    private var ortSession: OrtSession? = null
-    
+    // Native C++ Silero VAD v6 model pointer (0 when uninitialized)
+    private var nativeModelPtr: Long = 0L
+
     var config = VADConfigInternal()
         private set
-    
+
     private val hiddenSize = 128
     private val numLayers = 2
-    
-    // Inference tensors, created once per session and reused for every frame.
-    // Each is backed by a direct buffer that ONNX Runtime reads from and
-    // writes to in place, so running a frame allocates no tensor memory.
-    private var inputData: FloatBuffer? = null // [1, contextSize + frameSamples]
-    private var srData: LongBuffer? = null // [1], sample rate
-    private var stateData: FloatBuffer? = null // [2, 1, 128], v6 model state
-    private var outputData: FloatBuffer? = null // [1, 1], speech probability
-    private var stateOutData: FloatBuffer? = null // [2, 1, 128], next state
-    private var inputTensors: Map<String, OnnxTensor> = emptyMap()
-    private var outputTensors: Map<String, OnnxTensor> = emptyMap()
+
+    // Preallocated inference buffers, reused for every frame (zero allocations).
+    private var inputWithContext: FloatArray = FloatArray(0) // [contextSize + frameSamples]
+    private var state: FloatArray = FloatArray(numLayers * hiddenSize) // [2, 1, 128]
 
     // Context buffer for v6
     private var contextBuffer: FloatArray = FloatArray(0)
@@ -171,11 +148,17 @@ class VADHandleInternal {
     
     fun resetStates() {
         // v6: single state tensor (2, 1, 128) = 256 floats
-        stateData?.let { for (i in 0 until it.capacity()) it.put(i, 0f) }
+        state.fill(0f)
 
         // Buffers are only reallocated when the config changes their size
+        val inputSize = config.contextSize + config.frameSamples
+        if (inputWithContext.size != inputSize) {
+            inputWithContext = FloatArray(inputSize)
+        } else {
+            inputWithContext.fill(0f)
+        }
         if (contextBuffer.size != config.contextSize) {
-        contextBuffer = FloatArray(config.contextSize)
+            contextBuffer = FloatArray(config.contextSize)
         } else {
             contextBuffer.fill(0f)
         }
@@ -202,25 +185,32 @@ class VADHandleInternal {
     fun destroy() {
         invalidateCallback()
         stopListening()
-        closeTensors()
-        ortSession?.close()
-        ortSession = null
-        ortEnv?.close()
-        ortEnv = null
+        if (nativeModelPtr != 0L) {
+            nativeModelDestroy(nativeModelPtr)
+            nativeModelPtr = 0L
+        }
     }
-    
+
     // MARK: - Model Loading
-    
+
     fun initialize(config: VADConfigInternal, modelPath: String?, context: Context): Int {
         this.config = config
         resetStates()
-        
+
+        if (config.sampleRate != 16000 && config.sampleRate != 8000) {
+            _lastError = "Unsupported sample rate ${config.sampleRate} (expected 16000 or 8000)"
+            Log.e(TAG, _lastError)
+            return -2
+        }
+        val expectedInputSize = if (config.sampleRate == 16000) 576 else 288
+        val inputSize = config.frameSamples + config.contextSize
+        if (inputSize != expectedInputSize) {
+            _lastError = "Invalid frameSamples+contextSize $inputSize for ${config.sampleRate} Hz (expected $expectedInputSize)"
+            Log.e(TAG, _lastError)
+            return -2
+        }
+
         try {
-            // Initialize ONNX Runtime
-            Log.d(TAG, "Initializing ONNX Runtime environment...")
-            ortEnv = OrtEnvironment.getEnvironment()
-            Log.d(TAG, "ONNX Runtime environment created successfully")
-            
             // Find model path
             val finalModelPath = if (!modelPath.isNullOrEmpty()) {
                 if (!File(modelPath).exists()) {
@@ -234,13 +224,13 @@ class VADHandleInternal {
                 Log.d(TAG, "Extracting model from assets...")
                 extractModelFromAssets(context)
             }
-            
+
             if (finalModelPath == null) {
-                _lastError = "ONNX model not found in assets or provided path"
+                _lastError = "Silero VAD weights file not found in assets or provided path"
                 Log.e(TAG, _lastError)
                 return -2
             }
-            
+
             // Verify model file exists and has content
             val modelFile = File(finalModelPath)
             if (!modelFile.exists() || modelFile.length() == 0L) {
@@ -249,38 +239,33 @@ class VADHandleInternal {
                 return -2
             }
             Log.d(TAG, "Model file verified: ${modelFile.length()} bytes at $finalModelPath")
-            
-            Log.d(TAG, "Creating ONNX session options...")
-            ortSession = OrtSession.SessionOptions().use { sessionOptions ->
-                sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                // Use CPU execution provider only - avoid NNAPI which may not support all operators
-                // This prevents the "this model don't Support" error from MirrorManager/NNAPI
 
-                Log.d(TAG, "Creating ONNX session from model...")
-                ortEnv!!.createSession(finalModelPath, sessionOptions)
+            if (nativeModelPtr != 0L) {
+                nativeModelDestroy(nativeModelPtr)
+                nativeModelPtr = 0L
             }
-            Log.d(TAG, "ONNX session created successfully")
-            createTensors(ortEnv!!)
-            
-            // Log model info
-            val inputNames = ortSession!!.inputNames
-            val outputNames = ortSession!!.outputNames
-            Log.d(TAG, "Model inputs: $inputNames, outputs: $outputNames")
-            
+
+            nativeModelPtr = nativeModelCreate(finalModelPath, config.sampleRate)
+            if (nativeModelPtr == 0L) {
+                _lastError = "Failed to load native Silero VAD v6 model from $finalModelPath"
+                Log.e(TAG, _lastError)
+                return -2
+            }
+            Log.d(TAG, "Native Silero VAD v6 model ready (sr=${config.sampleRate})")
+
             sendEvent(VADEventType.INITIALIZED)
             return 0
-            
+
         } catch (e: Exception) {
             _lastError = "Initialization failed: ${e.javaClass.simpleName}: ${e.message}"
             Log.e(TAG, "Initialization error: $_lastError", e)
-            // Print full stack trace for debugging
             e.printStackTrace()
             return -2
         }
     }
-    
+
     private fun extractModelFromAssets(context: Context): String? {
-        val modelNames = listOf("silero_vad_v6.onnx", "silero_vad.onnx")
+        val modelNames = listOf("silero_vad_v6.bin")
         
         for (modelName in modelNames) {
             try {
@@ -312,7 +297,7 @@ class VADHandleInternal {
     // MARK: - Audio Capture
     
     fun startListening(): Int {
-        if (ortSession == null) {
+        if (nativeModelPtr == 0L) {
             _lastError = "VAD not initialized"
             return -2
         }
@@ -475,89 +460,28 @@ class VADHandleInternal {
         }
     }
     
-    // MARK: - ONNX Inference (v6)
-    
-    private fun createTensors(env: OrtEnvironment) {
-        closeTensors()
-        
-        val inputSize = config.frameSamples + config.contextSize
-        val stateSize = numLayers * hiddenSize
-        val stateShape = longArrayOf(numLayers.toLong(), 1, hiddenSize.toLong())
-        val input = directFloats(inputSize)
-        val sr = directLongs(1).apply { put(0, config.sampleRate.toLong()) }
-        val state = directFloats(stateSize)
-        val output = directFloats(1)
-        val stateOut = directFloats(stateSize)
+    // MARK: - Native Silero VAD v6 Inference
 
-        // Input with context - shape [1, frameSamples + contextSize]
-        val inputTensor = OnnxTensor.createTensor(env, input, longArrayOf(1, inputSize.toLong()))
-        // Sample rate - shape [1]
-        val srTensor = OnnxTensor.createTensor(env, sr, longArrayOf(1))
-        // State - shape [2, 1, 128]
-        val stateTensor = OnnxTensor.createTensor(env, state, stateShape)
-        // Pinned outputs: the session writes the results into these buffers
-        val outputTensor = OnnxTensor.createTensor(env, output, longArrayOf(1, 1))
-        val stateOutTensor = OnnxTensor.createTensor(env, stateOut, stateShape)
-
-        inputData = input
-        srData = sr
-        stateData = state
-        outputData = output
-        stateOutData = stateOut
-        inputTensors = mapOf(
-            "input" to inputTensor,
-            "sr" to srTensor,
-            "state" to stateTensor
-        )
-        outputTensors = mapOf(
-            "output" to outputTensor,
-            "stateN" to stateOutTensor
-        )
-    }
-        
-    private fun closeTensors() {
-        inputTensors.values.forEach { it.close() }
-        outputTensors.values.forEach { it.close() }
-        inputTensors = emptyMap()
-        outputTensors = emptyMap()
-        inputData = null
-        srData = null
-        stateData = null
-        outputData = null
-        stateOutData = null
-    }
-        
     private fun runInference(frame: FloatArray): Float {
-        val session = ortSession ?: throw IllegalStateException("ONNX session not initialized")
-        val input = inputData ?: throw IllegalStateException("ONNX tensors not initialized")
-        val state = stateData!!
-        val output = outputData!!
-        val stateOut = stateOutData!!
-        
-        // Input is the previous frame's context followed by this frame
-        input.clear()
-        input.put(contextBuffer, 0, config.contextSize)
-        input.put(frame, 0, config.frameSamples)
-        input.rewind()
-        
-        // Results land in the pinned output buffers; the Result does not own
-        // them, so closing it leaves them open for the next frame.
-        session.run(inputTensors, outputTensors).close()
-        
-        val probability = output.get(0)
+        if (nativeModelPtr == 0L) {
+            throw IllegalStateException("VAD model not initialized")
+        }
 
-        // Update state
-        state.clear()
-        stateOut.rewind()
-        state.put(stateOut)
-        state.rewind()
-        stateOut.rewind()
+        // Input is the previous frame's context followed by this frame
+        System.arraycopy(contextBuffer, 0, inputWithContext, 0, config.contextSize)
+        System.arraycopy(frame, 0, inputWithContext, config.contextSize, config.frameSamples)
+
+        val probability = nativeModelInfer(nativeModelPtr, inputWithContext, state)
 
         // Update context buffer with the tail of the input
-        input.position(input.capacity() - config.contextSize)
-        input.get(contextBuffer, 0, config.contextSize)
-        input.rewind()
-        
+        System.arraycopy(
+            inputWithContext,
+            inputWithContext.size - config.contextSize,
+            contextBuffer,
+            0,
+            config.contextSize
+        )
+
         return probability
     }
     
@@ -746,6 +670,20 @@ class VADHandleInternal {
             message: String, 
             code: Int
         )
+
+        // Native methods for Silero VAD v6 inference
+        @JvmStatic
+        private external fun nativeModelCreate(modelPath: String, sampleRate: Int): Long
+
+        @JvmStatic
+        private external fun nativeModelInfer(
+            modelPtr: Long,
+            inputWithContext: FloatArray,
+            state: FloatArray
+        ): Float
+
+        @JvmStatic
+        private external fun nativeModelDestroy(modelPtr: Long)
     }
 }
 

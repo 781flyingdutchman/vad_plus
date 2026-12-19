@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <android/log.h>
 #include <mutex>
+#include "silero_vad.h"
 
 #define TAG "VadPlusJNI"
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, TAG, __VA_ARGS__)
@@ -418,6 +419,83 @@ Java_dev_miracle_vad_1plus_VADHandleInternal_nativeSendErrorEvent(
     event->error_code = code;
 
     callback(event, userData);
+}
+
+// ============================================================================
+// Native Silero VAD v6 Model Bridge (Called from Kotlin)
+// ============================================================================
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_miracle_vad_1plus_VADHandleInternal_nativeModelCreate(
+    JNIEnv *env,
+    jclass clazz,
+    jstring modelPath,
+    jint sampleRate)
+{
+    if (modelPath == nullptr)
+        return 0;
+
+    const char *pathChars = env->GetStringUTFChars(modelPath, nullptr);
+    if (pathChars == nullptr)
+        return 0;
+
+    auto *model = new SileroVadModel();
+    std::string error;
+    const bool ok = model->loadFromFile(pathChars, static_cast<int>(sampleRate), error);
+    env->ReleaseStringUTFChars(modelPath, pathChars);
+
+    if (!ok)
+    {
+        LOGE("Failed to load Silero VAD model: %s", error.c_str());
+        delete model;
+        return 0;
+    }
+
+    LOGD("Loaded native Silero VAD v6 model (sr=%d, inputLen=%d)",
+         model->sampleRate(), model->expectedInputLen());
+    return reinterpret_cast<jlong>(model);
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_dev_miracle_vad_1plus_VADHandleInternal_nativeModelInfer(
+    JNIEnv *env,
+    jclass clazz,
+    jlong modelPtr,
+    jfloatArray inputWithContext,
+    jfloatArray state)
+{
+    if (modelPtr == 0 || inputWithContext == nullptr || state == nullptr)
+        return 0.0f;
+
+    auto *model = reinterpret_cast<SileroVadModel *>(modelPtr);
+    const int inputLen = model->expectedInputLen();
+    if (env->GetArrayLength(inputWithContext) < inputLen || env->GetArrayLength(state) < 256)
+    {
+        LOGE("Invalid buffer lengths passed to nativeModelInfer");
+        return 0.0f;
+    }
+
+    // Stack buffers: max inputLen is 576 floats (2.3 KB), state is 256 floats (1 KB).
+    float localInput[576];
+    float localState[256];
+    env->GetFloatArrayRegion(inputWithContext, 0, inputLen, localInput);
+    env->GetFloatArrayRegion(state, 0, 256, localState);
+
+    const float probability = model->infer(localInput, inputLen, localState);
+
+    env->SetFloatArrayRegion(state, 0, 256, localState);
+    return probability;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_miracle_vad_1plus_VADHandleInternal_nativeModelDestroy(
+    JNIEnv *env,
+    jclass clazz,
+    jlong modelPtr)
+{
+    if (modelPtr == 0)
+        return;
+    delete reinterpret_cast<SileroVadModel *>(modelPtr);
 }
 
 // ============================================================================

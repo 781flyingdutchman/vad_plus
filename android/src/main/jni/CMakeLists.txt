@@ -10,6 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Add the shared library
 add_library(vad_plus SHARED
     vad_plus_jni.cpp
+    silero_vad.cpp
 )
 
 # Find required Android libraries
@@ -32,6 +33,7 @@ target_compile_definitions(vad_plus PUBLIC DART_SHARED_LIB)
 
 # Compiler flags
 target_compile_options(vad_plus PRIVATE
+    -O3
     -Wall
     -Wextra
     -fvisibility=hidden

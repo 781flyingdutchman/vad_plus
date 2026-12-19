@@ -1,0 +1,964 @@
+{
+  "storage" : "model.espresso.weights",
+  "analyses" : {
+
+  },
+  "properties" : {
+
+  },
+  "format_version" : 200,
+  "metadata_in_weights" : [
+
+  ],
+  "layers" : [
+    {
+      "bottom" : "audio_input",
+      "end" : 575,
+      "start" : 511,
+      "weights" : {
+
+      },
+      "axis" : 0,
+      "debug_info" : "slice_by_index_0",
+      "top" : "slice_by_index_0",
+      "type" : "slice",
+      "name" : "slice_by_index_0"
+    },
+    {
+      "begin_n" : 0,
+      "static_sizes_k" : 0,
+      "end_mask_h" : true,
+      "end_w" : 1,
+      "end_h" : 1,
+      "begin_h" : 0,
+      "stride_n" : 1,
+      "end_seq" : 1,
+      "begin_mask_seq" : false,
+      "begin_mask_h" : true,
+      "squeeze_mask_h" : false,
+      "stride_k" : 1,
+      "type" : "general_slice",
+      "begin_mask_k" : false,
+      "static_sizes_w" : 0,
+      "begin_w" : 0,
+      "end_mask_k" : false,
+      "use_static_sizes" : false,
+      "stride_h" : -1,
+      "static_sizes_n" : 0,
+      "begin_mask_n" : false,
+      "weights" : {
+
+      },
+      "name" : "reverse_0",
+      "stride_seq" : 1,
+      "end_k" : 1,
+      "static_sizes_seq" : 0,
+      "top" : "reverse_0",
+      "begin_seq" : 0,
+      "squeeze_mask_k" : false,
+      "begin_k" : 0,
+      "end_mask_w" : true,
+      "end_mask_seq" : false,
+      "end_mask_n" : false,
+      "debug_info" : "reverse_0",
+      "stride_w" : 1,
+      "squeeze_mask_seq" : false,
+      "static_sizes_h" : 0,
+      "begin_mask_w" : true,
+      "bottom" : "slice_by_index_0",
+      "end_n" : 1,
+      "squeeze_mask_w" : false,
+      "squeeze_mask_n" : false
+    },
+    {
+      "bottom" : "audio_input,reverse_0",
+      "weights" : {
+
+      },
+      "nd_mode" : true,
+      "axis" : 1,
+      "debug_info" : "concat_0",
+      "top" : "concat_0",
+      "type" : "general_concat",
+      "name" : "concat_0"
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "concat_0",
+      "axes_0" : 1,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "expand_dims_0",
+      "top" : "expand_dims_0",
+      "type" : "expand_dims",
+      "name" : "expand_dims_0"
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "expand_dims_0",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "expand_dims_1",
+      "top" : "expand_dims_1",
+      "type" : "expand_dims",
+      "name" : "expand_dims_1"
+    },
+    {
+      "pad_r" : 0,
+      "fused_relu" : 0,
+      "fused_tanh" : 0,
+      "debug_info" : "conv_5",
+      "pad_fill_mode" : 0,
+      "pad_b" : 0,
+      "pad_l" : 0,
+      "top" : "conv_5",
+      "K" : 1,
+      "stride_x" : 128,
+      "name" : "conv_5",
+      "has_batch_norm" : 0,
+      "type" : "convolution",
+      "n_groups" : 1,
+      "pad_t" : 0,
+      "has_biases" : 0,
+      "C" : 258,
+      "bottom" : "expand_dims_1",
+      "weights" : {
+
+      },
+      "Nx" : 256,
+      "pad_mode" : 0,
+      "pad_value" : 0,
+      "Ny" : 1,
+      "n_parallel" : 1,
+      "blob_weights_f16" : 1
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "conv_5",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "conv_0",
+      "version" : 1,
+      "top" : "conv_0",
+      "type" : "squeeze",
+      "name" : "conv_0"
+    },
+    {
+      "bottom" : "conv_0",
+      "end" : 129,
+      "start" : 0,
+      "weights" : {
+
+      },
+      "axis" : 1,
+      "debug_info" : "slice_by_index_1",
+      "top" : "slice_by_index_1",
+      "type" : "slice",
+      "name" : "slice_by_index_1"
+    },
+    {
+      "bottom" : "conv_0",
+      "end" : 258,
+      "start" : 129,
+      "weights" : {
+
+      },
+      "axis" : 1,
+      "debug_info" : "slice_by_index_2",
+      "top" : "slice_by_index_2",
+      "type" : "slice",
+      "name" : "slice_by_index_2"
+    },
+    {
+      "bottom" : "slice_by_index_1,slice_by_index_1",
+      "alpha" : 1,
+      "operation" : 1,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "mul_0",
+      "top" : "mul_0",
+      "type" : "elementwise",
+      "name" : "mul_0",
+      "beta" : 0
+    },
+    {
+      "bottom" : "slice_by_index_2,slice_by_index_2",
+      "alpha" : 1,
+      "operation" : 1,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "mul_1",
+      "top" : "mul_1",
+      "type" : "elementwise",
+      "name" : "mul_1",
+      "beta" : 0
+    },
+    {
+      "bottom" : "mul_0,mul_1",
+      "alpha" : 1,
+      "operation" : 0,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "add_0",
+      "top" : "add_0",
+      "type" : "elementwise",
+      "name" : "add_0",
+      "beta" : 0
+    },
+    {
+      "bottom" : "add_0",
+      "alpha" : 1,
+      "operation" : 11,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "sqrt_0",
+      "top" : "sqrt_0",
+      "type" : "elementwise",
+      "name" : "sqrt_0",
+      "beta" : 0
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "sqrt_0",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "expand_dims_3",
+      "top" : "expand_dims_3",
+      "type" : "expand_dims",
+      "name" : "expand_dims_3"
+    },
+    {
+      "pad_r" : 1,
+      "fused_relu" : 0,
+      "fused_tanh" : 0,
+      "debug_info" : "conv_6",
+      "pad_fill_mode" : 0,
+      "pad_b" : 0,
+      "pad_l" : 1,
+      "top" : "conv_6",
+      "K" : 129,
+      "blob_biases" : 3,
+      "name" : "conv_6",
+      "has_batch_norm" : 0,
+      "type" : "convolution",
+      "n_groups" : 1,
+      "pad_t" : 0,
+      "has_biases" : 1,
+      "C" : 128,
+      "bottom" : "expand_dims_3",
+      "weights" : {
+
+      },
+      "Nx" : 3,
+      "pad_mode" : 0,
+      "pad_value" : 0,
+      "Ny" : 1,
+      "n_parallel" : 1,
+      "blob_weights_f16" : 5
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "conv_6",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "conv_1",
+      "version" : 1,
+      "top" : "conv_1",
+      "type" : "squeeze",
+      "name" : "conv_1"
+    },
+    {
+      "bottom" : "conv_1",
+      "weights" : {
+
+      },
+      "mode" : 0,
+      "debug_info" : "relu_0",
+      "top" : "relu_0",
+      "type" : "activation",
+      "name" : "relu_0"
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "relu_0",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "expand_dims_5",
+      "top" : "expand_dims_5",
+      "type" : "expand_dims",
+      "name" : "expand_dims_5"
+    },
+    {
+      "pad_r" : 1,
+      "fused_relu" : 0,
+      "fused_tanh" : 0,
+      "debug_info" : "conv_7",
+      "pad_fill_mode" : 0,
+      "pad_b" : 0,
+      "pad_l" : 1,
+      "top" : "conv_7",
+      "K" : 128,
+      "blob_biases" : 7,
+      "stride_x" : 2,
+      "name" : "conv_7",
+      "has_batch_norm" : 0,
+      "type" : "convolution",
+      "n_groups" : 1,
+      "pad_t" : 0,
+      "has_biases" : 1,
+      "C" : 64,
+      "bottom" : "expand_dims_5",
+      "weights" : {
+
+      },
+      "Nx" : 3,
+      "pad_mode" : 0,
+      "pad_value" : 0,
+      "Ny" : 1,
+      "n_parallel" : 1,
+      "blob_weights_f16" : 9
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "conv_7",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "conv_2",
+      "version" : 1,
+      "top" : "conv_2",
+      "type" : "squeeze",
+      "name" : "conv_2"
+    },
+    {
+      "bottom" : "conv_2",
+      "weights" : {
+
+      },
+      "mode" : 0,
+      "debug_info" : "relu_1",
+      "top" : "relu_1",
+      "type" : "activation",
+      "name" : "relu_1"
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "relu_1",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "expand_dims_7",
+      "top" : "expand_dims_7",
+      "type" : "expand_dims",
+      "name" : "expand_dims_7"
+    },
+    {
+      "pad_r" : 1,
+      "fused_relu" : 0,
+      "fused_tanh" : 0,
+      "debug_info" : "conv_8",
+      "pad_fill_mode" : 0,
+      "pad_b" : 0,
+      "pad_l" : 1,
+      "top" : "conv_8",
+      "K" : 64,
+      "blob_biases" : 11,
+      "stride_x" : 2,
+      "name" : "conv_8",
+      "has_batch_norm" : 0,
+      "type" : "convolution",
+      "n_groups" : 1,
+      "pad_t" : 0,
+      "has_biases" : 1,
+      "C" : 64,
+      "bottom" : "expand_dims_7",
+      "weights" : {
+
+      },
+      "Nx" : 3,
+      "pad_mode" : 0,
+      "pad_value" : 0,
+      "Ny" : 1,
+      "n_parallel" : 1,
+      "blob_weights_f16" : 13
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "conv_8",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "conv_3",
+      "version" : 1,
+      "top" : "conv_3",
+      "type" : "squeeze",
+      "name" : "conv_3"
+    },
+    {
+      "bottom" : "conv_3",
+      "weights" : {
+
+      },
+      "mode" : 0,
+      "debug_info" : "relu_2",
+      "top" : "relu_2",
+      "type" : "activation",
+      "name" : "relu_2"
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "relu_2",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "expand_dims_9",
+      "top" : "expand_dims_9",
+      "type" : "expand_dims",
+      "name" : "expand_dims_9"
+    },
+    {
+      "pad_r" : 1,
+      "fused_relu" : 0,
+      "fused_tanh" : 0,
+      "debug_info" : "conv_9",
+      "pad_fill_mode" : 0,
+      "pad_b" : 0,
+      "pad_l" : 1,
+      "top" : "conv_9",
+      "K" : 64,
+      "blob_biases" : 15,
+      "name" : "conv_9",
+      "has_batch_norm" : 0,
+      "type" : "convolution",
+      "n_groups" : 1,
+      "pad_t" : 0,
+      "has_biases" : 1,
+      "C" : 128,
+      "bottom" : "expand_dims_9",
+      "weights" : {
+
+      },
+      "Nx" : 3,
+      "pad_mode" : 0,
+      "pad_value" : 0,
+      "Ny" : 1,
+      "n_parallel" : 1,
+      "blob_weights_f16" : 17
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "conv_9",
+      "axes_0" : -2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "conv_4",
+      "version" : 1,
+      "top" : "conv_4",
+      "type" : "squeeze",
+      "name" : "conv_4"
+    },
+    {
+      "bottom" : "conv_4",
+      "weights" : {
+
+      },
+      "mode" : 0,
+      "debug_info" : "relu_3",
+      "top" : "relu_3",
+      "type" : "activation",
+      "name" : "relu_3"
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "relu_3",
+      "axes_0" : 2,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "squeeze_0",
+      "version" : 1,
+      "top" : "squeeze_0",
+      "type" : "squeeze",
+      "name" : "squeeze_0"
+    },
+    {
+      "bottom" : "state_in",
+      "end" : 1,
+      "start" : 0,
+      "weights" : {
+
+      },
+      "axis" : 2,
+      "debug_info" : "slice_by_index_3",
+      "top" : "slice_by_index_3",
+      "type" : "slice",
+      "name" : "slice_by_index_3"
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "slice_by_index_3",
+      "axes_0" : 0,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "squeeze_1",
+      "version" : 1,
+      "top" : "squeeze_1",
+      "type" : "squeeze",
+      "name" : "squeeze_1"
+    },
+    {
+      "bottom" : "state_in",
+      "end" : 2,
+      "start" : 1,
+      "weights" : {
+
+      },
+      "axis" : 2,
+      "debug_info" : "slice_by_index_4",
+      "top" : "slice_by_index_4",
+      "type" : "slice",
+      "name" : "slice_by_index_4"
+    },
+    {
+      "size_of_axes" : 1,
+      "bottom" : "slice_by_index_4",
+      "axes_0" : 0,
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "squeeze_2",
+      "version" : 1,
+      "top" : "squeeze_2",
+      "type" : "squeeze",
+      "name" : "squeeze_2"
+    },
+    {
+      "nB" : 128,
+      "top" : "matmul_0",
+      "has_biases" : 0,
+      "blob_weights_f16" : 19,
+      "nC" : 512,
+      "weights" : {
+
+      },
+      "type" : "inner_product",
+      "has_relu" : 0,
+      "bottom" : "squeeze_0",
+      "debug_info" : "matmul_0",
+      "has_tanh" : 0,
+      "nd_mode" : true,
+      "name" : "matmul_0",
+      "has_prelu" : 0
+    },
+    {
+      "nB" : 128,
+      "top" : "matmul_1",
+      "has_biases" : 0,
+      "blob_weights_f16" : 21,
+      "nC" : 512,
+      "weights" : {
+
+      },
+      "type" : "inner_product",
+      "has_relu" : 0,
+      "bottom" : "squeeze_1",
+      "debug_info" : "matmul_1",
+      "has_tanh" : 0,
+      "nd_mode" : true,
+      "name" : "matmul_1",
+      "has_prelu" : 0
+    },
+    {
+      "bottom" : "matmul_0,matmul_1",
+      "alpha" : 1,
+      "operation" : 0,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "add_1",
+      "top" : "add_1",
+      "type" : "elementwise",
+      "name" : "add_1",
+      "beta" : 0
+    },
+    {
+      "top" : "add_2_y_0",
+      "w" : 512,
+      "h" : 1,
+      "name" : "add_2_y_0",
+      "nd_rank" : 2,
+      "type" : "load_constant",
+      "k" : 1,
+      "bottom" : "",
+      "debug_info" : "add_2_y_0",
+      "n" : 1,
+      "weights" : {
+
+      },
+      "constant_blob" : 23
+    },
+    {
+      "bottom" : "add_1,add_2_y_0",
+      "alpha" : 1,
+      "operation" : 0,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "add_2",
+      "top" : "add_2",
+      "type" : "elementwise",
+      "name" : "add_2",
+      "beta" : 0
+    },
+    {
+      "begin_104" : 0,
+      "begin_63" : 0,
+      "begin_59" : 0,
+      "begin_64" : 0,
+      "begin_105" : 0,
+      "begin_65" : 0,
+      "begin_0" : 0,
+      "begin_70" : 0,
+      "begin_66" : 0,
+      "begin_106" : 0,
+      "begin_110" : 0,
+      "begin_2" : 0,
+      "begin_71" : 0,
+      "begin_67" : 0,
+      "begin_68" : 0,
+      "begin_107" : 0,
+      "begin_111" : 0,
+      "begin_4" : 0,
+      "begin_72" : 0,
+      "begin_73" : 0,
+      "begin_69" : 0,
+      "begin_6" : 0,
+      "begin_74" : 0,
+      "begin_108" : 0,
+      "type" : "split_nd",
+      "begin_8" : 0,
+      "begin_112" : 0,
+      "begin_75" : 0,
+      "begin_10" : 0,
+      "begin_80" : 0,
+      "begin_76" : 0,
+      "begin_109" : 0,
+      "begin_113" : 0,
+      "begin_11" : 0,
+      "nd_axis" : 1,
+      "begin_81" : 0,
+      "begin_77" : 0,
+      "begin_114" : 0,
+      "begin_12" : 0,
+      "begin_78" : 0,
+      "begin_82" : 0,
+      "begin_13" : 0,
+      "begin_83" : 0,
+      "begin_79" : 0,
+      "begin_115" : 0,
+      "begin_14" : 0,
+      "begin_84" : 0,
+      "begin_15" : 0,
+      "begin_85" : 0,
+      "num_splits" : 4,
+      "begin_116" : 0,
+      "begin_120" : 0,
+      "begin_20" : 0,
+      "begin_86" : 0,
+      "begin_16" : 0,
+      "begin_90" : 0,
+      "begin_21" : 0,
+      "begin_91" : 0,
+      "begin_87" : 0,
+      "begin_17" : 0,
+      "begin_117" : 0,
+      "begin_121" : 0,
+      "begin_18" : 0,
+      "begin_92" : 0,
+      "begin_88" : 0,
+      "begin_22" : 0,
+      "begin_23" : 0,
+      "begin_89" : 0,
+      "begin_19" : 0,
+      "begin_93" : 0,
+      "begin_118" : 0,
+      "begin_122" : 0,
+      "begin_24" : 0,
+      "begin_94" : 0,
+      "begin_25" : 0,
+      "begin_95" : 0,
+      "begin_119" : 0,
+      "begin_123" : 0,
+      "begin_30" : 0,
+      "begin_26" : 0,
+      "begin_96" : 0,
+      "begin_124" : 0,
+      "begin_31" : 0,
+      "begin_97" : 0,
+      "begin_27" : 0,
+      "begin_28" : 0,
+      "begin_98" : 0,
+      "begin_32" : 0,
+      "begin_125" : 0,
+      "begin_33" : 0,
+      "begin_29" : 0,
+      "begin_99" : 0,
+      "begin_1" : 0,
+      "weights" : {
+
+      },
+      "begin_34" : 0,
+      "bottom" : "add_2",
+      "begin_3" : 0,
+      "begin_126" : 0,
+      "begin_35" : 0,
+      "begin_5" : 0,
+      "begin_36" : 0,
+      "begin_40" : 0,
+      "begin_127" : 0,
+      "name" : "split_0",
+      "begin_41" : 0,
+      "begin_37" : 0,
+      "begin_7" : 0,
+      "begin_42" : 0,
+      "begin_38" : 0,
+      "begin_9" : 0,
+      "begin_39" : 0,
+      "begin_43" : 0,
+      "begin_44" : 0,
+      "begin_45" : 0,
+      "begin_50" : 0,
+      "begin_46" : 0,
+      "begin_51" : 0,
+      "begin_47" : 0,
+      "begin_100" : 0,
+      "begin_52" : 0,
+      "debug_info" : "split_0",
+      "begin_48" : 0,
+      "top" : "split_0_0,split_0_1,split_0_2,split_0_3",
+      "begin_101" : 0,
+      "begin_53" : 0,
+      "begin_49" : 0,
+      "begin_54" : 0,
+      "begin_55" : 0,
+      "begin_102" : 0,
+      "begin_60" : 0,
+      "begin_56" : 0,
+      "begin_103" : 0,
+      "begin_57" : 0,
+      "begin_61" : 0,
+      "begin_62" : 0,
+      "begin_58" : 0
+    },
+    {
+      "bottom" : "split_0_1",
+      "weights" : {
+
+      },
+      "mode" : 3,
+      "debug_info" : "sigmoid_0",
+      "top" : "sigmoid_0",
+      "type" : "activation",
+      "name" : "sigmoid_0"
+    },
+    {
+      "bottom" : "sigmoid_0,squeeze_2",
+      "alpha" : 1,
+      "operation" : 1,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "mul_2",
+      "top" : "mul_2",
+      "type" : "elementwise",
+      "name" : "mul_2",
+      "beta" : 0
+    },
+    {
+      "bottom" : "split_0_0",
+      "weights" : {
+
+      },
+      "mode" : 3,
+      "debug_info" : "sigmoid_1",
+      "top" : "sigmoid_1",
+      "type" : "activation",
+      "name" : "sigmoid_1"
+    },
+    {
+      "bottom" : "split_0_2",
+      "weights" : {
+
+      },
+      "mode" : 1,
+      "debug_info" : "tanh_0",
+      "top" : "tanh_0",
+      "type" : "activation",
+      "name" : "tanh_0"
+    },
+    {
+      "bottom" : "sigmoid_1,tanh_0",
+      "alpha" : 1,
+      "operation" : 1,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "mul_3",
+      "top" : "mul_3",
+      "type" : "elementwise",
+      "name" : "mul_3",
+      "beta" : 0
+    },
+    {
+      "bottom" : "mul_2,mul_3",
+      "alpha" : 1,
+      "operation" : 0,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "add_3",
+      "top" : "add_3",
+      "type" : "elementwise",
+      "name" : "add_3",
+      "beta" : 0
+    },
+    {
+      "bottom" : "split_0_3",
+      "weights" : {
+
+      },
+      "mode" : 3,
+      "debug_info" : "sigmoid_2",
+      "top" : "sigmoid_2",
+      "type" : "activation",
+      "name" : "sigmoid_2"
+    },
+    {
+      "bottom" : "add_3",
+      "weights" : {
+
+      },
+      "mode" : 1,
+      "debug_info" : "tanh_1",
+      "top" : "tanh_1",
+      "type" : "activation",
+      "name" : "tanh_1"
+    },
+    {
+      "bottom" : "sigmoid_2,tanh_1",
+      "alpha" : 1,
+      "operation" : 1,
+      "weights" : {
+
+      },
+      "fused_relu" : 0,
+      "debug_info" : "mul_4",
+      "top" : "mul_4",
+      "type" : "elementwise",
+      "name" : "mul_4",
+      "beta" : 0
+    },
+    {
+      "bottom" : "mul_4",
+      "weights" : {
+
+      },
+      "mode" : 0,
+      "debug_info" : "relu_4",
+      "top" : "relu_4",
+      "type" : "activation",
+      "name" : "relu_4"
+    },
+    {
+      "nB" : 128,
+      "top" : "add_4",
+      "has_biases" : 1,
+      "blob_biases" : 25,
+      "nC" : 1,
+      "blob_weights_f16" : 27,
+      "weights" : {
+
+      },
+      "type" : "inner_product",
+      "has_relu" : 0,
+      "bottom" : "relu_4",
+      "debug_info" : "matmul_2",
+      "has_tanh" : 0,
+      "nd_mode" : true,
+      "name" : "matmul_2",
+      "has_prelu" : 0
+    },
+    {
+      "bottom" : "add_4",
+      "weights" : {
+
+      },
+      "mode" : 3,
+      "debug_info" : "output",
+      "top" : "output",
+      "type" : "activation",
+      "name" : "output",
+      "attributes" : {
+        "is_output" : 1
+      }
+    },
+    {
+      "bottom" : "mul_4,add_3",
+      "weights" : {
+
+      },
+      "nd_axis" : 0,
+      "debug_info" : "state_out",
+      "top" : "state_out",
+      "type" : "stack_nd",
+      "name" : "state_out",
+      "attributes" : {
+        "is_output" : 1
+      }
+    }
+  ]
+}

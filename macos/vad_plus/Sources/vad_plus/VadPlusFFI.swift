@@ -1,12 +1,6 @@
 import Foundation
 import AVFoundation
-// The ONNX Runtime Objective-C API is the onnxruntime-objc pod under
-// CocoaPods and the OnnxRuntimeBindings module under Swift Package Manager.
-#if canImport(onnxruntime_objc)
-import onnxruntime_objc
-#else
-import OnnxRuntimeBindings
-#endif
+import CoreML
 
 // MARK: - VAD Configuration (matching C struct)
 
@@ -42,8 +36,9 @@ enum VADEventTypeInternal: Int32 {
 // MARK: - VAD Handle Class
 
 class VADHandleInternal {
-    var ortSession: ORTSession?
-    var ortEnv: ORTEnv?
+    var mlModel: MLModel?
+    var inputArray: MLMultiArray?
+    var stateArray: MLMultiArray?
     
     var config = VADConfigInternal()
     
@@ -202,8 +197,9 @@ class VADHandleInternal {
             free(prev)
             _lastErrorCStr = nil
         }
-        ortSession = nil
-        ortEnv = nil
+        mlModel = nil
+        inputArray = nil
+        stateArray = nil
         stateLock.unlock()
     }
     
@@ -216,121 +212,141 @@ class VADHandleInternal {
             self.config = config
             resetStates()
             
-            // Initialize ONNX Runtime
-            ortEnv = try ORTEnv(loggingLevel: config.isDebug ? .verbose : .error)
-            
-            // Find model path
-            let finalModelPath: String
+            // Validate supported sample rate and frame+context size
+            guard config.sampleRate == 16000 || config.sampleRate == 8000 else {
+                throw NSError(domain: "VadPlus", code: -1,
+                             userInfo: [NSLocalizedDescriptionKey: "Unsupported sample rate \(config.sampleRate) (expected 16000 or 8000)"])
+            }
+            let inputSize = Int(config.frameSamples) + config.contextSize
+            let expectedInputSize = config.sampleRate == 16000 ? 576 : 288
+            guard inputSize == expectedInputSize else {
+                throw NSError(domain: "VadPlus", code: -1,
+                             userInfo: [NSLocalizedDescriptionKey: "Invalid frameSamples+contextSize \(inputSize) for \(config.sampleRate) Hz (expected \(expectedInputSize))"])
+            }
+
+            // Find and load Core ML model
+            let compiledURL: URL
             if let path = modelPath, !path.isEmpty {
-                finalModelPath = path
-            } else if let bundledPath = findBundledModel() {
-                finalModelPath = bundledPath
+                let rawURL = URL(fileURLWithPath: path)
+                if rawURL.pathExtension == "mlmodelc" {
+                    compiledURL = rawURL
+                } else {
+                    compiledURL = try MLModel.compileModel(at: rawURL)
+                }
+            } else if let bundledURL = findBundledModel(forSampleRate: Int(config.sampleRate)) {
+                compiledURL = bundledURL
             } else {
                 throw NSError(domain: "VadPlus", code: -1,
-                             userInfo: [NSLocalizedDescriptionKey: "ONNX model not found"])
+                             userInfo: [NSLocalizedDescriptionKey: "Core ML VAD model not found for \(config.sampleRate) Hz"])
             }
-            
-            let sessionOptions = try ORTSessionOptions()
-            try sessionOptions.setGraphOptimizationLevel(.all)
-            try sessionOptions.setLogSeverityLevel(config.isDebug ? .verbose : .error)
-            
-            ortSession = try ORTSession(env: ortEnv!, modelPath: finalModelPath, sessionOptions: sessionOptions)
-            
+
+            let mlConfig = MLModelConfiguration()
+            mlConfig.computeUnits = .cpuOnly
+            mlModel = try MLModel(contentsOf: compiledURL, configuration: mlConfig)
+
+            inputArray = try MLMultiArray(shape: [1, NSNumber(value: inputSize)], dataType: .float32)
+            stateArray = try MLMultiArray(
+                shape: [NSNumber(value: numLayers), 1, NSNumber(value: hiddenSize)],
+                dataType: .float32
+            )
+
             if config.isDebug {
-                print("VadPlus: Model loaded from \(finalModelPath)")
+                print("VadPlus: Core ML model loaded from \(compiledURL.path)")
             }
         }()
         
         sendEvent(type: .initialized)
     }
     
-    private func findBundledModel() -> String? {
-        let modelNames = ["silero_vad_v6", "silero_vad"]
-        
+    private func findBundledModel(forSampleRate sampleRate: Int) -> URL? {
+        let modelNames = sampleRate == 16000
+            ? ["silero_vad_v6_16k"]
+            : ["silero_vad_v6_8k"]
+        let ext = "mlmodelc"
+
         #if SWIFT_PACKAGE
         // Swift Package Manager resource bundle
         for name in modelNames {
-            if let path = Bundle.module.path(forResource: name, ofType: "onnx") {
+            if let url = Bundle.module.url(forResource: name, withExtension: ext) {
                 if config.isDebug {
-                    print("VadPlus: Found model in package bundle: \(path)")
+                    print("VadPlus: Found model in package bundle: \(url.path)")
                 }
-                return path
+                return url
             }
         }
         #endif
-        
+
         // Try main bundle
         for name in modelNames {
-            if let path = Bundle.main.path(forResource: name, ofType: "onnx") {
+            if let url = Bundle.main.url(forResource: name, withExtension: ext) {
                 if config.isDebug {
-                    print("VadPlus: Found model in main bundle: \(path)")
+                    print("VadPlus: Found model in main bundle: \(url.path)")
                 }
-                return path
+                return url
             }
         }
-        
+
         // Try vad_plus_assets resource bundle (CocoaPods resource_bundles)
         let classBundle = Bundle(for: type(of: self))
         if let resourceBundleURL = classBundle.url(forResource: "vad_plus_assets", withExtension: "bundle"),
            let resourceBundle = Bundle(url: resourceBundleURL) {
             for name in modelNames {
-                if let path = resourceBundle.path(forResource: name, ofType: "onnx") {
+                if let url = resourceBundle.url(forResource: name, withExtension: ext) {
                     if config.isDebug {
-                        print("VadPlus: Found model in vad_plus_assets bundle: \(path)")
+                        print("VadPlus: Found model in vad_plus_assets bundle: \(url.path)")
                     }
-                    return path
+                    return url
                 }
             }
         }
-        
+
         // Try to find resource bundle in main bundle
         if let resourceBundleURL = Bundle.main.url(forResource: "vad_plus_assets", withExtension: "bundle"),
            let resourceBundle = Bundle(url: resourceBundleURL) {
             for name in modelNames {
-                if let path = resourceBundle.path(forResource: name, ofType: "onnx") {
+                if let url = resourceBundle.url(forResource: name, withExtension: ext) {
                     if config.isDebug {
-                        print("VadPlus: Found model in main's vad_plus_assets bundle: \(path)")
+                        print("VadPlus: Found model in main's vad_plus_assets bundle: \(url.path)")
                     }
-                    return path
+                    return url
                 }
             }
         }
-        
-        // Try plugin bundle (for CocoaPods)
+
+        // Try plugin bundle (for CocoaPods / dynamic frameworks)
         let pluginBundles = Bundle.allBundles.filter { $0.bundlePath.contains("vad_plus") }
         for bundle in pluginBundles {
             for name in modelNames {
-                if let path = bundle.path(forResource: name, ofType: "onnx") {
+                if let url = bundle.url(forResource: name, withExtension: ext) {
                     if config.isDebug {
-                        print("VadPlus: Found model in plugin bundle: \(path)")
+                        print("VadPlus: Found model in plugin bundle: \(url.path)")
                     }
-                    return path
+                    return url
                 }
             }
-            // Also check for resource bundle inside plugin bundle
             if let resourceBundleURL = bundle.url(forResource: "vad_plus_assets", withExtension: "bundle"),
                let resourceBundle = Bundle(url: resourceBundleURL) {
                 for name in modelNames {
-                    if let path = resourceBundle.path(forResource: name, ofType: "onnx") {
+                    if let url = resourceBundle.url(forResource: name, withExtension: ext) {
                         if config.isDebug {
-                            print("VadPlus: Found model in plugin's resource bundle: \(path)")
+                            print("VadPlus: Found model in plugin's resource bundle: \(url.path)")
                         }
-                        return path
+                        return url
                     }
                 }
             }
         }
-        
-        // Try to find bundle by class (works better with CocoaPods)
+
+        // Try class bundle
         for name in modelNames {
-            if let path = classBundle.path(forResource: name, ofType: "onnx") {
+            if let url = classBundle.url(forResource: name, withExtension: ext) {
                 if config.isDebug {
-                    print("VadPlus: Found model in class bundle: \(path)")
+                    print("VadPlus: Found model in class bundle: \(url.path)")
                 }
-                return path
+                return url
             }
         }
-        
+
         // Try Frameworks directory (macOS/iOS app structure)
         #if os(macOS)
         let frameworkPaths = [
@@ -341,36 +357,35 @@ class VADHandleInternal {
         #else
         let frameworkPaths = [
             "Frameworks/vad_plus.framework",
-            "Frameworks/App.framework/flutter_assets/packages/vad_plus/onnx"
+            "Frameworks/vad_plus_vad_plus.bundle"
         ]
         #endif
-        
+
         for frameworkPath in frameworkPaths {
             for name in modelNames {
-                let path = Bundle.main.bundlePath + "/" + frameworkPath + "/" + name + ".onnx"
+                let path = Bundle.main.bundlePath + "/" + frameworkPath + "/" + name + "." + ext
                 if FileManager.default.fileExists(atPath: path) {
                     if config.isDebug {
                         print("VadPlus: Found model at framework path: \(path)")
                     }
-                    return path
+                    return URL(fileURLWithPath: path)
                 }
             }
         }
-        
-        // Debug: Print all searched locations
+
         if config.isDebug {
             print("VadPlus: Model not found. Main bundle path: \(Bundle.main.bundlePath)")
             print("VadPlus: Class bundle path: \(classBundle.bundlePath)")
             print("VadPlus: All bundles: \(Bundle.allBundles.map { $0.bundlePath })")
         }
-        
+
         return nil
     }
     
     // MARK: - Audio Capture
     
     func startListening() throws {
-        guard ortSession != nil else {
+        guard mlModel != nil else {
             throw NSError(domain: "VadPlus", code: -2,
                          userInfo: [NSLocalizedDescriptionKey: "VAD not initialized"])
         }
@@ -512,62 +527,74 @@ class VADHandleInternal {
         }
     }
     
-    // MARK: - ONNX Inference (v6)
-    
+    // MARK: - Core ML Inference (v6)
+
     private func runInference(frame: [Float]) throws -> Float {
-        guard let session = ortSession else {
+        guard let model = mlModel,
+              let inArr = inputArray,
+              let stArr = stateArray else {
             throw NSError(domain: "VadPlus", code: -5,
-                         userInfo: [NSLocalizedDescriptionKey: "ONNX session not initialized"])
+                         userInfo: [NSLocalizedDescriptionKey: "Core ML model not initialized"])
         }
-        
-        // Prepare input with context - shape [1, frameSamples + contextSize]
-        var inputWithContext = contextBuffer + frame
-        let inputSize = Int(config.frameSamples) + config.contextSize
-        let inputShape: [NSNumber] = [1, NSNumber(value: inputSize)]
-        let inputData = NSMutableData(bytes: &inputWithContext, length: inputWithContext.count * MemoryLayout<Float>.size)
-        let inputTensor = try ORTValue(tensorData: inputData, elementType: .float, shape: inputShape)
-        
-        // Prepare sample rate tensor - shape [1]
-        var sampleRateValue = Int64(config.sampleRate)
-        let srData = NSMutableData(bytes: &sampleRateValue, length: MemoryLayout<Int64>.size)
-        let srTensor = try ORTValue(tensorData: srData, elementType: .int64, shape: [1])
-        
-        // Prepare state tensor - shape [2, 1, 128]
-        let stateData = NSMutableData(bytes: state, length: state.count * MemoryLayout<Float>.size)
-        let stateTensor = try ORTValue(tensorData: stateData, elementType: .float,
-                                        shape: [NSNumber(value: numLayers), 1, NSNumber(value: hiddenSize)])
-        
-        let inputs: [String: ORTValue] = [
-            "input": inputTensor,
-            "sr": srTensor,
-            "state": stateTensor
-        ]
-        
-        let outputs = try session.run(
-            withInputs: inputs,
-            outputNames: Set(["output", "stateN"]),
-            runOptions: nil
-        )
-        
-        guard let outputTensor = outputs["output"],
-              let outputData = try outputTensor.tensorData() as? NSData else {
+
+        // Fill input_audio [1, contextSize + frameSamples] with stride awareness
+        let inputWithContext = contextBuffer + frame
+        let inStride = inArr.strides[1].intValue
+        let inPtr = inArr.dataPointer.assumingMemoryBound(to: Float.self)
+        for i in 0..<inputWithContext.count {
+            inPtr[i * inStride] = inputWithContext[i]
+        }
+
+        // Fill state_in [2, 1, 128] with stride awareness
+        let stS0 = stArr.strides[0].intValue
+        let stS2 = stArr.strides[2].intValue
+        let stPtr = stArr.dataPointer.assumingMemoryBound(to: Float.self)
+        for layer in 0..<numLayers {
+            let base = layer * hiddenSize
+            for h in 0..<hiddenSize {
+                stPtr[layer * stS0 + h * stS2] = state[base + h]
+            }
+        }
+
+        let provider = try MLDictionaryFeatureProvider(dictionary: [
+            "audio_input": MLFeatureValue(multiArray: inArr),
+            "state_in": MLFeatureValue(multiArray: stArr)
+        ])
+        let outputs = try model.prediction(from: provider)
+
+        guard let outArr = outputs.featureValue(for: "output")?.multiArrayValue else {
             throw NSError(domain: "VadPlus", code: -6,
-                         userInfo: [NSLocalizedDescriptionKey: "Failed to get output tensor"])
+                         userInfo: [NSLocalizedDescriptionKey: "Failed to get Core ML output tensor"])
         }
-        
-        var probability: Float = 0
-        outputData.getBytes(&probability, length: MemoryLayout<Float>.size)
-        
-        // Update state
-        if let stateOutput = outputs["stateN"],
-           let stateOutputData = try stateOutput.tensorData() as? NSData {
-            stateOutputData.getBytes(&state, length: state.count * MemoryLayout<Float>.size)
+        let probability = outArr[0].floatValue
+
+        guard let stateOut = outputs.featureValue(for: "state_out")?.multiArrayValue else {
+            throw NSError(domain: "VadPlus", code: -6,
+                         userInfo: [NSLocalizedDescriptionKey: "Failed to get Core ML state_out tensor"])
         }
-        
+        if stateOut.dataType == .float32 {
+            let outS0 = stateOut.strides[0].intValue
+            let outS2 = stateOut.strides[2].intValue
+            let outPtr = stateOut.dataPointer.assumingMemoryBound(to: Float.self)
+            for layer in 0..<numLayers {
+                let base = layer * hiddenSize
+                for h in 0..<hiddenSize {
+                    state[base + h] = outPtr[layer * outS0 + h * outS2]
+                }
+            }
+        } else {
+            for layer in 0..<numLayers {
+                let base = layer * hiddenSize
+                for h in 0..<hiddenSize {
+                    state[base + h] = stateOut[[layer, 0, h] as [NSNumber]].floatValue
+                }
+            }
+        }
+
         // Update context buffer
         let startIndex = inputWithContext.count - config.contextSize
         contextBuffer = Array(inputWithContext[startIndex...])
-        
+
         return probability
     }
     
